@@ -386,3 +386,58 @@ test('a preloaded next year skips this year window', async () => {
   const due = new Date(at.getTime() + svc.nextCheckDelayMs(at))
   assert.equal(dateKeyOf(due), '2027-12-01', '次年已在手上，不必再跑这一趟')
 })
+
+test('错过 12 月窗口、隔年才回来，也要补上当年', async () => {
+  const file = await makeFile({ version: 2, years: {
+    2026: { holiday: ['2026-10-01'], makeup: [], papers: [], updatedAt: '' },
+  } })
+  const later = new Date(2027, 2, 10, 9, 0)   // 2027-03-10：2026-12-01 的窗口早过了
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: healthy(), now: () => later })
+  await svc.load()
+  assert.deepEqual(svc.pendingYears(later), [2027], '当年要补，次年还没到公布时间')
+  const res = await svc.ensure(later)
+  assert.equal(res.actions.filter((a) => a.ok).length, 1)
+  assert.ok(svc._cache.years['2027'])
+  assert.equal(svc._cache.years['2028'], undefined, '次年的公告 12 月才出，现在别抓')
+})
+
+test('久未使用后一次回来，把欠着的年份全补上', async () => {
+  const file = await makeFile({ version: 2, years: {
+    2026: { holiday: ['2026-10-01'], makeup: [], papers: [], updatedAt: '' },
+  } })
+  const later = new Date(2028, 4, 10, 9, 0)   // 2028-05-10：中间整年没开过
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: healthy(), now: () => later })
+  await svc.load()
+  assert.deepEqual(svc.pendingYears(later).sort(), [2027, 2028], '2027 的缺口 + 当年 2028')
+  const res = await svc.ensure(later)
+  assert.equal(res.actions.length, 2, '两个年份都去要过数据')
+  assert.ok(svc._cache.years['2027'], '缺口年份补回来了')
+  assert.equal(res.actions[0].year, 2028, '先补当年')
+  assert.equal(res.actions[0].ok, false, '2028 的公告现实里还没发布，抓不到是预期结果')
+  assert.equal(res.actions[1].ok, true, '2027 的公告早就有了，必须成功')
+})
+
+test('公告还没发布时一个请求都不发', async () => {
+  const file = await makeFile({ version: 2, years: {
+    2026: { holiday: [], makeup: [], papers: [], updatedAt: '' },
+  } })
+  const early = new Date(2026, 7, 15, 9, 0)   // 2026-08-15，离 12 月还早
+  const impl = healthy()
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: impl, now: () => early })
+  await svc.load()
+  assert.deepEqual(svc.pendingYears(early), [])
+  await svc.ensure(early)
+  assert.equal(impl.calls.length, 0)
+})
+
+test('补抓失败就每小时重试，而不是等到明年窗口', async () => {
+  const file = await makeFile({ version: 2, years: {
+    2026: { holiday: ['2026-10-01'], makeup: [], papers: [], updatedAt: '' },
+  } })
+  const later = new Date(2027, 2, 10, 9, 0)
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: fakeFetch(() => undefined), now: () => later })
+  await svc.load()
+  await svc.ensure(later)
+  assert.deepEqual(svc.pendingYears(later), [2027])
+  assert.equal(svc.nextCheckDelayMs(later), 60 * 60 * 1000)
+})
