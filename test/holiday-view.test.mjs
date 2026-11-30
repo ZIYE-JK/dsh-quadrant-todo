@@ -167,6 +167,22 @@ function tagOf(cell, label) {
   return hit
 }
 
+/** 五角星的定位层：绝对定位 + 水平居中的容器（星星本身不该带定位样式）。 */
+function starLayer(cell) {
+  let hit = null
+  walk(cell, (node) => {
+    const style = node.props && node.props.style
+    if (style && style.position === 'absolute' && style.justifyContent === 'center') hit = node
+  })
+  return hit
+}
+
+function firstSvg(node) {
+  let hit = null
+  walk(node, (n) => { if (hit === null && n.type === 'svg') hit = n })
+  return hit
+}
+
 const leftPanelProps = (t) => ({
   t,
   activeFilter: 'all',
@@ -255,6 +271,17 @@ test('小日历：节假日当天的红点变成实心五角星，普通日子�
   assert.ok(hasSvg(holiday), '节假日 + 有待办时应该是五角星（svg），不是圆点')
   assert.equal(holiday.props.style.color, 'var(--dsw-alias-state-error-primary)', '节假日日期要加粗变红')
   assert.equal(holiday.props.style.fontWeight, 600)
+
+  // 星星要「正下方居中」：定位层自己左右撑满 + flex 居中；定位样式绝不能挂到 svg 上，
+  // 否则绝对定位的替换元素同时带 left/right 时 right 失效，星星会贴到格子左边。
+  const layer = starLayer(holiday)
+  assert.ok(layer, '五角星要有独立的居中定位层')
+  assert.ok(hasSvg(layer), '定位层里要装着五角星本身')
+  assert.ok(layer.props.style.left === 0 && layer.props.style.right === 0, '定位层要左右撑满格子')
+  const star = firstSvg(layer)
+  assert.notEqual(star.props.style.position, 'absolute', '定位样式不能直接挂在 svg 上')
+  assert.equal(star.props.style.left, undefined, 'svg 上不该有 left')
+  assert.equal(star.props.style.display, 'block', 'svg 用 block 排版，避免基线缝隙')
 
   const filler = cellOf(tree, '2026-10-03')
   assert.ok(filler, '10/3 的格子没渲染出来')

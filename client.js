@@ -431,7 +431,7 @@ window.__ModuleLoader__.load({
       calendarDot: { width: 4, height: 4, borderRadius: '50%', position: 'absolute', bottom: 2 },
       // 节假日：小日历的日期加粗变红；月/周视图在日期右侧标节日名或「休」「班」。
       calendarCellHoliday: { fontWeight: 600, color: 'var(--dsw-alias-state-error-primary)' },
-      holidayStar: { position: 'absolute', left: 0, right: 0, bottom: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, pointerEvents: 'none' },
+      holidayStar: { position: 'absolute', left: 0, right: 0, bottom: 1, height: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, pointerEvents: 'none' },
       holidayTag: { marginLeft: 4, fontSize: 10, fontWeight: 600, lineHeight: '13px', color: 'var(--dsw-alias-state-error-primary)', whiteSpace: 'nowrap' },
       // 「班」和「休」同色（老板要求：黑色太不显眼），靠字区分。
       holidayTagWork: { marginLeft: 4, fontSize: 10, fontWeight: 600, lineHeight: '13px', color: 'var(--dsw-alias-state-error-primary)', whiteSpace: 'nowrap' },
@@ -2982,9 +2982,12 @@ window.__ModuleLoader__.load({
               },
               String(Number(key.slice(8, 10))),
               // 节假日当天本来就有标记，圆点让位给实心五角星；平常日子照旧是圆点。
+              // 定位样式必须挂在包一层的 div 上：直接给 svg 会同时带上 left/right，
+              // 绝对定位的替换元素被 width 约束后 right 失效，星星会贴到格子左边。
               dotColor
                 ? (holiday
-                    ? h(Icon, { name: 'star', size: 8, style: { ...S.holidayStar, display: 'block', color: dotColor } })
+                    ? h('div', { style: S.holidayStar, 'aria-hidden': 'true' },
+                        h(Icon, { name: 'star', size: 8, style: { display: 'block', color: dotColor } }))
                     : h('span', { style: { ...S.calendarDot, background: dotColor }, 'aria-hidden': 'true' }))
                 : null)
             }))),
