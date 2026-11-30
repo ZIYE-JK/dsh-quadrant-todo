@@ -29,7 +29,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 
 | 做计划 | 月视图 |
 |---|---|
-| ![四象限矩阵](assets/matrix.webp) | ![月视图](assets/month.webp) |
+| ![四象限矩阵](assets/matrix.webp) | ![月视图（含法定节假日标记）](assets/month.webp) |
 
 | 周视图 | 统计 |
 |---|---|
