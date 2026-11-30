@@ -265,8 +265,8 @@ window.__ModuleLoader__.load({
       ],
       // calendar-week-fill — 周视图
       week: ['M4 .5a.5.5 0 0 0-1 0V1H2a2 2 0 0 0-2 2v1h16V3a2 2 0 0 0-2-2h-1V.5a.5.5 0 0 0-1 0V1H4zM16 14V5H0v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2M9.5 7h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5m3 0h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5M2 10.5a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5zm3.5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5'],
-      // heart-fill — 节假日当天且有红点时，用实心小心心代替圆点
-      heart: ['M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314z'],
+      // star-fill — 节假日当天且有红点时，用实心五角星代替圆点
+      star: ['M3.612 15.443c-.386.198-.824-.149-.746-.592l.83-4.73L.173 6.765c-.329-.314-.158-.888.283-.95l4.898-.696L7.538.792c.197-.39.73-.39.927 0l2.184 4.327 4.898.696c.441.062.612.636.282.95l-3.522 3.356.83 4.73c.078.443-.36.79-.746.592L8 13.187l-4.389 2.256z'],
       // bell-fill — 通知
       bell: ['M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2m.995-14.901a1 1 0 1 0-1.99 0A5 5 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7 0-2.42-1.72-4.44-4.005-4.901'],
       // inbox — 收集箱 / 空状态
@@ -431,9 +431,10 @@ window.__ModuleLoader__.load({
       calendarDot: { width: 4, height: 4, borderRadius: '50%', position: 'absolute', bottom: 2 },
       // 节假日：小日历的日期加粗变红；月/周视图在日期右侧标节日名或「休」「班」。
       calendarCellHoliday: { fontWeight: 600, color: 'var(--dsw-alias-state-error-primary)' },
-      holidayHeart: { position: 'absolute', left: 0, right: 0, bottom: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 },
+      holidayStar: { position: 'absolute', left: 0, right: 0, bottom: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, pointerEvents: 'none' },
       holidayTag: { marginLeft: 4, fontSize: 10, fontWeight: 600, lineHeight: '13px', color: 'var(--dsw-alias-state-error-primary)', whiteSpace: 'nowrap' },
-      holidayTagWork: { marginLeft: 4, fontSize: 10, fontWeight: 600, lineHeight: '13px', color: 'var(--dsw-alias-label-primary)', whiteSpace: 'nowrap' },
+      // 「班」和「休」同色（老板要求：黑色太不显眼），靠字区分。
+      holidayTagWork: { marginLeft: 4, fontSize: 10, fontWeight: 600, lineHeight: '13px', color: 'var(--dsw-alias-state-error-primary)', whiteSpace: 'nowrap' },
       // Category list
       categoryList: { padding: '4px 12px' },
       categoryRow: { display: 'flex', alignItems: 'center', gap: 8, height: 34, padding: '0 8px', borderRadius: 6, cursor: 'pointer', fontSize: 13 },
@@ -2980,10 +2981,10 @@ window.__ModuleLoader__.load({
                 onDrop: drop.onDrop,
               },
               String(Number(key.slice(8, 10))),
-              // 节假日当天本来就有标记，圆点让位给实心小心心；平常日子照旧是圆点。
+              // 节假日当天本来就有标记，圆点让位给实心五角星；平常日子照旧是圆点。
               dotColor
                 ? (holiday
-                    ? h(Icon, { name: 'heart', size: 7, style: { ...S.holidayHeart, color: dotColor } })
+                    ? h(Icon, { name: 'star', size: 8, style: { ...S.holidayStar, display: 'block', color: dotColor } })
                     : h('span', { style: { ...S.calendarDot, background: dotColor }, 'aria-hidden': 'true' }))
                 : null)
             }))),

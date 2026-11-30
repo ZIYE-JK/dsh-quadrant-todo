@@ -156,6 +156,17 @@ const hasSvg = (node) => {
   return found
 }
 
+/** 找出某天格子里的节假日标签节点（span 且文本正好是「休」/「班」/节日名）。 */
+function tagOf(cell, label) {
+  let hit = null
+  walk(cell, (node) => {
+    if (hit !== null || !node.props) return
+    const kids = (node.children || []).filter((c) => typeof c === 'string')
+    if (kids.length === 1 && kids[0] === label) hit = node
+  })
+  return hit
+}
+
 const leftPanelProps = (t) => ({
   t,
   activeFilter: 'all',
@@ -229,18 +240,19 @@ test('调休上班日不算节假日：不给小心心、数字也不变红', ()
   assert.equal(app.isHolidayMark(undefined), false)
 })
 
-test('heart 图标存在（小日历要用它替掉圆点）', () => {
+test('star 图标存在（小日历要用它替掉圆点）', () => {
   const app = load()
-  assert.ok(Array.isArray(app.ICONS.heart) && app.ICONS.heart.length > 0)
+  assert.ok(Array.isArray(app.ICONS.star) && app.ICONS.star.length > 0)
+  assert.equal(app.ICONS.heart, undefined, '小心心已经换成五角星，不该再留着')
 })
 
-test('小日历：节假日当天的红点变成实心小心心，普通日子照旧是圆点', async () => {
+test('小日历：节假日当天的红点变成实心五角星，普通日子照旧是圆点', async () => {
   const app = load()
   const tree = await app.render('LeftPanel', leftPanelProps(app.zh))
 
   const holiday = cellOf(tree, '2026-10-01')
   assert.ok(holiday, '10/1 的格子没渲染出来')
-  assert.ok(hasSvg(holiday), '节假日 + 有待办时应该是小心心（svg），不是圆点')
+  assert.ok(hasSvg(holiday), '节假日 + 有待办时应该是五角星（svg），不是圆点')
   assert.equal(holiday.props.style.color, 'var(--dsw-alias-state-error-primary)', '节假日日期要加粗变红')
   assert.equal(holiday.props.style.fontWeight, 600)
 
@@ -251,7 +263,7 @@ test('小日历：节假日当天的红点变成实心小心心，普通日子�
 
   const makeup = cellOf(tree, '2026-10-10')
   assert.ok(makeup, '10/10 的格子没渲染出来')
-  assert.equal(hasSvg(makeup), false, '调休上班日不该有小心心')
+  assert.equal(hasSvg(makeup), false, '调休上班日不该有五角星')
   assert.notEqual(makeup.props.style.fontWeight, 600, '调休上班日不该跟着加粗')
 })
 
@@ -280,6 +292,13 @@ test('月视图：节日当天显示节日名，假期其他天显示「休」�
   const makeup = cellOf(tree, '2026-10-10')
   assert.ok(makeup)
   assert.ok(textOf(makeup).includes('班'), '调休上班日应该显示「班」')
+
+  // 「班」和「休」同色：黑色在浅底上太不显眼，老板要求统一用红色。
+  const restTag = tagOf(rest, '休')
+  const makeupTag = tagOf(makeup, '班')
+  assert.ok(restTag && makeupTag, '「休」「班」都应该有独立标签节点')
+  assert.equal(makeupTag.props.style.color, 'var(--dsw-alias-state-error-primary)', '「班」要用红色')
+  assert.equal(restTag.props.style.color, makeupTag.props.style.color, '「休」和「班」同色')
 
   const plain = cellOf(tree, '2026-10-15')
   assert.ok(plain)
