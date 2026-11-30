@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  createHolidayService, parseYearDoc, isWeekdayByCalendar, firstWorkdayOfDecember, dateKeyOf, FESTIVALS,
+  createHolidayService, parseYearDoc, isWeekdayByCalendar, firstWorkdayOfDecember, annualCheckAt, dateKeyOf, FESTIVALS,
 } from '../lib/holidays.js'
 import { setWorkdayTables, isWorkday, isDueOn } from '../lib/repeat.js'
 
@@ -228,17 +228,17 @@ test('a failed fetch keeps the old cache, records the error, and never throws', 
   assert.equal(broken.calls.length, 2, 'tried both mirrors')
 })
 
-test('failed fetches back off instead of hammering the network', async () => {
+test('failed fetches retry hourly, not on every tick', async () => {
   const file = await makeFile()
   const impl = fakeFetch(() => undefined)
   const svc = createHolidayService({ file, logger: silent, fetchImpl: impl, now: NOV3 })
   await svc.load()
   await svc.ensure(NOV3())
   const afterFirst = impl.calls.length
-  await svc.ensure(new Date(2026, 10, 3, 13, 0))
-  assert.equal(impl.calls.length, afterFirst, 'no retry within the backoff window')
-  await svc.ensure(new Date(2026, 10, 3, 19, 0))
-  assert.ok(impl.calls.length > afterFirst, 'retries after the window')
+  await svc.ensure(new Date(2026, 10, 3, 12, 30))
+  assert.equal(impl.calls.length, afterFirst, '半小时内不重试')
+  await svc.ensure(new Date(2026, 10, 3, 13, 5))
+  assert.ok(impl.calls.length > afterFirst, '一小时后重试')
 })
 
 test('a corrupt cache file starts empty rather than breaking the plugin', async () => {
@@ -312,4 +312,77 @@ test('status reports what the UI needs', async () => {
 test('dateKeyOf pads month and day', () => {
   assert.equal(dateKeyOf(new Date(2026, 0, 4)), '2026-01-04')
   assert.equal(dateKeyOf(new Date(2026, 10, 23)), '2026-11-23')
+})
+
+// ------------------------------------------------- 巡检时机：一年一次，失败每小时重试
+
+test('annualCheckAt is the first December workday at 00:05', () => {
+  const due = annualCheckAt(2026, isWeekdayByCalendar)
+  assert.equal(dateKeyOf(due), '2026-12-01')
+  assert.equal(due.getHours(), 0)
+  assert.equal(due.getMinutes(), 5)
+  assert.equal(dateKeyOf(annualCheckAt(2024, isWeekdayByCalendar)), '2024-12-02', '2024-12-01 是周日')
+})
+
+test('with the current year loaded, the next check is this year window', async () => {
+  const file = await makeFile()
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: healthy(), now: NOV3 })
+  await svc.load()
+  await svc.ensure(NOV3())
+  const at = new Date(2026, 10, 30, 10, 0)   // 11-30 10:00
+  assert.deepEqual(svc.pendingYears(at), [], '11 月还不到抓次年的时候')
+  const due = new Date(at.getTime() + svc.nextCheckDelayMs(at))
+  assert.equal(dateKeyOf(due), '2026-12-01')
+  assert.equal(due.getHours(), 0)
+  assert.equal(due.getMinutes(), 5)
+})
+
+test('a missing current year retries in an hour instead of waiting a year', async () => {
+  const file = await makeFile()   // 空缓存
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: healthy(), now: NOV3 })
+  await svc.load()
+  const at = new Date(2026, 10, 30, 10, 0)
+  assert.deepEqual(svc.pendingYears(at), [2026])
+  assert.equal(svc.nextCheckDelayMs(at), 60 * 60 * 1000)
+})
+
+test('a failed annual check retries every hour until it succeeds', async () => {
+  const file = await makeFile()
+  // 2027 的公告拿不到 → 12 月那次必然失败
+  const partial = fakeFetch((url) => {
+    if (url.includes('7085102') || url.includes('/2027')) return undefined
+    return url.includes('gov.cn') ? GOV[2026] : DOC_2026
+  })
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: partial, now: NOV3 })
+  await svc.load()
+  await svc.ensure(NOV3())
+  const inside = new Date(2026, 11, 1, 0, 30)   // 窗口已开，次年仍缺
+  assert.deepEqual(svc.pendingYears(inside), [2027])
+  assert.equal(svc.nextCheckDelayMs(inside), 60 * 60 * 1000)
+  assert.equal(svc.nextCheckDelayMs(new Date(2026, 11, 1, 6, 30)), 60 * 60 * 1000, '退避期外照样一小时一次')
+})
+
+test('once next year is cached the next check is the following year window', async () => {
+  const file = await makeFile()
+  const window = new Date(2026, 11, 1, 0, 30)
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: healthy(), now: () => window })
+  await svc.load()
+  await svc.ensure(window)   // 当年 + 次年都补齐
+  const at = new Date(2026, 11, 1, 1, 0)
+  assert.deepEqual(svc.pendingYears(at), [])
+  const due = new Date(at.getTime() + svc.nextCheckDelayMs(at))
+  assert.equal(dateKeyOf(due), '2027-12-01')
+})
+
+test('a preloaded next year skips this year window', async () => {
+  const file = await makeFile({ version: 2, years: {
+    2026: { holiday: [], makeup: [], papers: [], updatedAt: '' },
+    2027: { holiday: [], makeup: [], papers: [], updatedAt: '' },
+  } })
+  const svc = createHolidayService({ file, logger: silent, fetchImpl: healthy(), now: NOV3 })
+  await svc.load()
+  const at = new Date(2026, 10, 30, 10, 0)
+  assert.deepEqual(svc.pendingYears(at), [])
+  const due = new Date(at.getTime() + svc.nextCheckDelayMs(at))
+  assert.equal(dateKeyOf(due), '2027-12-01', '次年已在手上，不必再跑这一趟')
 })

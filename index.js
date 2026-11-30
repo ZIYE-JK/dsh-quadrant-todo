@@ -122,7 +122,11 @@ export function apply(ctx, config = {}) {
   }, 'dsh-quadrant-todo: notify')
 
   ctx.effect(() => {
-    const cycle = async () => {
+    let stopped = false
+    let timer = null
+
+    const tick = async () => {
+      if (stopped) return
       try {
         // 顺序要紧：先把缓存换上（离线也立刻可用），再按需抓取，抓到了再换一次。
         await holidays.load()
@@ -132,12 +136,21 @@ export function apply(ctx, config = {}) {
       } catch (err) {
         console.warn('[dsh-quadrant-todo] 法定工作日更新失败（继续用已有数据）：', err?.message ?? err)
       }
+      schedule()
     }
-    void cycle()
-    // 每小时看一眼足够：真正的抓取一年只有一两次（当年缺失时一次、12 月首个工作日一次）。
-    const timer = setInterval(cycle, 3600000)
-    if (typeof timer.unref === 'function') timer.unref()
-    return () => clearInterval(timer)
+
+    const schedule = () => {
+      if (stopped) return
+      // 一年只查一次（12 月第一个工作日 00:05）；那次没抓到就每小时重试，直到成功。
+      timer = setTimeout(tick, holidays.nextCheckDelayMs())
+      if (typeof timer.unref === 'function') timer.unref()
+    }
+
+    void tick()
+    return () => {
+      stopped = true
+      if (timer !== null) clearTimeout(timer)
+    }
   }, 'dsh-quadrant-todo: workdays')
 
   ctx.effect(() => () => { void store.close() }, 'dsh-quadrant-todo: store')
