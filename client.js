@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
         all: '全部', uncategorized: '无分类', newCategory: '新建分类',
         allCategories: '全部分类', statusAll: '全部', statusDone: '已完成', statusTodo: '待办',
         backToMatrix: '← 返回四象限',
+        holidayOff: '休', holidayWork: '班',
         hideLeftPanel: '隐藏左栏',
         showLeftPanel: '显示左栏',
         rangeMonth: '当月', rangeYear: '当年',
@@ -120,7 +121,7 @@ window.__ModuleLoader__.load({
         repeatDialogTitle: '设置重复规则', repeatNonePill: '无重复',
         repeatYearly: '每年', repeatEbbinghaus: '艾宾浩斯记忆曲线', repeatWorkday: '法定工作日',
         repeatTabDate: '日期', repeatTabWeekday: '星期', repeatEnd: '结束重复',
-        repeatWorkdayHint: '「法定工作日」当前按周一至周五计算；暂无节假日数据。',
+        repeatWorkdayHint: '「法定工作日」按国务院办公厅公告跳过法定节假日、补上调休上班日；每年 12 月自动更新次年的安排。',
       },
       en: {
         nav: 'To-do', title: 'To-do', new: 'New', search: 'Search',
@@ -167,6 +168,7 @@ window.__ModuleLoader__.load({
         all: 'All', uncategorized: 'No category', newCategory: 'New category',
         allCategories: 'All categories', statusAll: 'All', statusDone: 'Done', statusTodo: 'To do',
         backToMatrix: '← Back to matrix',
+        holidayOff: 'Off', holidayWork: 'Work',
         hideLeftPanel: 'Hide left panel',
         showLeftPanel: 'Show left panel',
         rangeMonth: 'Month', rangeYear: 'Year',
@@ -235,7 +237,7 @@ window.__ModuleLoader__.load({
         repeatDialogTitle: 'Repeat rule', repeatNonePill: 'Never',
         repeatYearly: 'Yearly', repeatEbbinghaus: 'Ebbinghaus curve', repeatWorkday: 'Workdays',
         repeatTabDate: 'Date', repeatTabWeekday: 'Weekday', repeatEnd: 'End repeat',
-        repeatWorkdayHint: 'Workdays currently means Monday–Friday; no holiday data is available yet.',
+        repeatWorkdayHint: 'Workdays follow the State Council notice: statutory holidays are skipped and make-up workdays count. Next year is fetched each December.',
       },
     }
     const ORDER = ['overdue', 'today', 'tomorrow', 'week', 'later', 'stale', 'unplanned', 'done']
@@ -263,6 +265,8 @@ window.__ModuleLoader__.load({
       ],
       // calendar-week-fill — 周视图
       week: ['M4 .5a.5.5 0 0 0-1 0V1H2a2 2 0 0 0-2 2v1h16V3a2 2 0 0 0-2-2h-1V.5a.5.5 0 0 0-1 0V1H4zM16 14V5H0v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2M9.5 7h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5m3 0h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5M2 10.5a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5zm3.5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5'],
+      // heart-fill — 节假日当天且有红点时，用实心小心心代替圆点
+      heart: ['M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314z'],
       // bell-fill — 通知
       bell: ['M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2m.995-14.901a1 1 0 1 0-1.99 0A5 5 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7 0-2.42-1.72-4.44-4.005-4.901'],
       // inbox — 收集箱 / 空状态
@@ -321,6 +325,56 @@ window.__ModuleLoader__.load({
       return body.result
     }
 
+    // --- 节假日标记 ---
+    // 服务端只回「有标记的日子」（节日那天 / 假期里的休 / 调休的班），平常日子不在里面。
+    // 按区间缓存：同一屏反复渲染不再请求，翻上月下月也只多一次。
+    // 拿不到就当没有——节假日是锦上添花，绝不该影响待办本身。
+    const holidayCache = new Map()
+    const EMPTY_HOLIDAYS = {}
+    const NO_YEARS = []
+
+    function useHolidayDays(from, to) {
+      const key = `${from}|${to}`
+      const cached = holidayCache.get(key)
+      const [state, setState] = useState({ key: '', days: null })
+      const days = state.key === key && state.days !== null ? state.days : cached
+
+      useEffect(() => {
+        if (holidayCache.has(key)) return undefined
+        let alive = true
+        fetchApi('holidayCalendar', { from, to })
+          .then((result) => {
+            const next = result && typeof result === 'object' && result.days && typeof result.days === 'object' ? result.days : {}
+            holidayCache.set(key, next)
+            if (alive) setState({ key, days: next })
+          })
+          .catch(() => {
+            holidayCache.set(key, EMPTY_HOLIDAYS)
+            if (alive) setState({ key, days: EMPTY_HOLIDAYS })
+          })
+        return () => { alive = false }
+      }, [key])
+
+      return days ?? EMPTY_HOLIDAYS
+    }
+
+    /** 调休上班日不算「节假日」——小日历的红色加粗和小心心都不该落在它身上。 */
+    function isHolidayMark(mark) {
+      return Boolean(mark) && (mark.kind === 'festival' || mark.kind === 'off')
+    }
+
+    /**
+     * 日期旁边那个词：节日当天给节日名，假期里的普通日子给「休」，调休给「班」。
+     * 服务端把中英文名一起下发，所以这里不用再维护一份节日表。
+     */
+    function holidayLabel(mark, t) {
+      if (!mark) return ''
+      if (mark.kind === 'work') return t('holidayWork')
+      if (mark.kind === 'off') return t('holidayOff')
+      const zh = t('nav') === dict.zh.nav
+      return zh ? asText(mark.name) : asText(mark.nameEn) || asText(mark.name)
+    }
+
     // --- Styling ---
     // 周视图的几何常量：小时高度、左侧时间轴宽度、星期表头高度。
     // 表头是 sticky 的，weekAllDayRow 的 top 必须正好等于表头高度，否则会错位。
@@ -359,7 +413,7 @@ window.__ModuleLoader__.load({
       calendarGrid: { display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 1 },
       calendarWeekday: { textAlign: 'center', fontSize: 10, lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary)' },
       calendarCell: { height: 30, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 4, fontSize: 11, color: 'var(--dsw-alias-label-primary)', position: 'relative', padding: 0 },
-      calendarCellToday: { fontWeight: 600, color: 'var(--dsw-alias-state-business-primary)' },
+      calendarCellToday: { fontWeight: 600, color: 'var(--dsw-alias-state-business-primary)', textDecoration: 'underline', textDecorationThickness: '1px', textUnderlineOffset: '2px' },
       calendarCellSelected: { background: 'var(--dsw-alias-interactive-bg-hover)' },
       // 月视图里被拖动待办悬停的那一格
       calendarViewCellDrop: { background: 'var(--dsw-alias-bg-layer-2)', outline: '1.5px dashed var(--dsw-alias-state-business-primary)', outlineOffset: '-2px' },
@@ -375,6 +429,11 @@ window.__ModuleLoader__.load({
       // 把待办拖到某一天时，悬停那一格的提示
       calendarCellDropTarget: { background: 'var(--dsw-alias-bg-layer-2)', outline: '1.5px dashed var(--dsw-alias-state-business-primary)', outlineOffset: '-2px' },
       calendarDot: { width: 4, height: 4, borderRadius: '50%', position: 'absolute', bottom: 2 },
+      // 节假日：小日历的日期加粗变红；月/周视图在日期右侧标节日名或「休」「班」。
+      calendarCellHoliday: { fontWeight: 600, color: 'var(--dsw-alias-state-error-primary)' },
+      holidayHeart: { position: 'absolute', left: 0, right: 0, bottom: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 },
+      holidayTag: { marginLeft: 4, fontSize: 10, fontWeight: 600, lineHeight: '13px', color: 'var(--dsw-alias-state-error-primary)', whiteSpace: 'nowrap' },
+      holidayTagWork: { marginLeft: 4, fontSize: 10, fontWeight: 600, lineHeight: '13px', color: 'var(--dsw-alias-label-primary)', whiteSpace: 'nowrap' },
       // Category list
       categoryList: { padding: '4px 12px' },
       categoryRow: { display: 'flex', alignItems: 'center', gap: 8, height: 34, padding: '0 8px', borderRadius: 6, cursor: 'pointer', fontSize: 13 },
@@ -587,6 +646,8 @@ window.__ModuleLoader__.load({
       // 让下面的「日期行 + 可滚动列表」各就各位。
       calendarViewCell: { display: 'flex', flexDirection: 'column', gap: 2, padding: 6, borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', minHeight: 0, cursor: 'pointer', overflow: 'hidden' },
       calendarViewDay: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', flex: 'none' },
+      // 月视图日期行：日期数字后面紧跟「国庆节」/「休」/「班」，一个字都不想换行。
+      calendarViewDayRow: { display: 'flex', alignItems: 'baseline', gap: 0, flex: 'none', minWidth: 0, overflow: 'hidden' },
       // 条目区 = 单元格里唯一可伸缩的一格，也是唯一滚动的地方。
       // flex: 1 + minHeight: 0 让它吃掉行高减去日期行之后的全部空间；
       // 底部 10px 的 mask 渐隐只是「下面还有」的提示 —— 没溢出时那片区域本来就没有内容，
@@ -1995,6 +2056,8 @@ window.__ModuleLoader__.load({
       const monthKey = `${cursor.year}-${String(cursor.month + 1).padStart(2, '0')}`
       const todayKey = dateKeyOf(new Date())
       const weekdays = weekdayLabels(t)
+      // 月视图一屏 ~42 天；和左栏小日历共用同一份区间缓存，翻月只多一次请求。
+      const holidayDays = useHolidayDays(from, to)
 
       useEffect(() => {
         let alive = true
@@ -2075,7 +2138,13 @@ window.__ModuleLoader__.load({
               onDragLeave: drop.onDragLeave,
               onDrop: drop.onDrop,
             },
-            h('div', { style: key === todayKey ? { ...S.calendarViewDay, ...S.calendarCellToday } : S.calendarViewDay }, String(Number(key.slice(8, 10)))),
+            (() => {
+              const mark = holidayDays[key]
+              const label = holidayLabel(mark, t)
+              return h('div', { style: S.calendarViewDayRow },
+                h('span', { style: key === todayKey ? { ...S.calendarViewDay, ...S.calendarCellToday } : S.calendarViewDay }, String(Number(key.slice(8, 10)))),
+                label === '' ? null : h('span', { style: mark.kind === 'work' ? S.holidayTagWork : S.holidayTag }, label))
+            })(),
             // 这里不再 slice(0, 2)、也不再有 +N：当天所有待办都渲染，
             // 放不下的部分靠这一格自己的滚动看（滚轮悬停在格内即可），
             // 因此单元格的高度能被用满，也不会靠「+3」把条目本身藏起来。
@@ -2154,6 +2223,8 @@ window.__ModuleLoader__.load({
       const weekDays = weekDayKeys(mondayKey)
       const from = weekDays[0]
       const to = weekDays[6]
+      // 一周 7 天，和月视图/小日历同一个区间缓存（周末跨月也不会多请求）。
+      const holidayDays = useHolidayDays(from, to)
       const todayKey = dateKeyOf(new Date())
       const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes()
       // 英文的 weekPrefix 是空串；字典查不到时会回落到 key 本身，这里兜一下。
@@ -2394,11 +2465,14 @@ window.__ModuleLoader__.load({
             h('div', { style: S.weekGutter }),
             weekDays.map((key, index) => {
               const isToday = key === todayKey
+              const mark = holidayDays[key]
+              const holidayText = holidayLabel(mark, t)
               return h('div', { key, style: S.weekDayCol },
                 h('span', { style: isToday ? { ...S.weekDayName, ...S.weekDayToday } : S.weekDayName },
                   weekPrefix + t(WEEKDAY_OPTIONS[index][0])),
                 h('span', { style: isToday ? { ...S.weekDayDate, ...S.weekDayToday } : S.weekDayDate },
-                  formatWeekDateKey(key, t)))
+                  formatWeekDateKey(key, t),
+                  holidayText === '' ? null : h('span', { style: mark.kind === 'work' ? S.holidayTagWork : S.holidayTag }, holidayText)))
             })),
 
           // 全天带（重复任务 + 无时间块的任务）
@@ -2788,6 +2862,8 @@ window.__ModuleLoader__.load({
       // 拖拽悬停在哪一格（只有正在拖待办时才可能非 null）
       const [overDay, setOverDay] = useState(null)
       const cells = monthGrid(monthCursor.year, monthCursor.month)
+      // 小日历一次显示 5~6 周，第一节和最后一节可能跨到相邻月份，所以区间取整格范围。
+      const holidayDays = useHolidayDays(cells[0], cells[cells.length - 1])
       const monthKey = `${monthCursor.year}-${String(monthCursor.month + 1).padStart(2, '0')}`
       const todayKey = dateKeyOf(new Date())
       const weekdays = weekdayLabels(t)
@@ -2881,6 +2957,8 @@ window.__ModuleLoader__.load({
               const isToday = key === todayKey
               const isSelected = key === selectedDay
               const dotColor = items.length > 0 ? QUADRANT_COLORS[items[0].quadrant] ?? priorityColor(items[0].priority) : null
+              const mark = holidayDays[key]
+              const holiday = isHolidayMark(mark)
               // 拖动待办时，每一格都是「改到这一天」的落点（与月视图 / 周视图同一套判定）。
               const drop = dayDropHandlers({ dragging, day: key, overDay, setOverDay, onDropDay: onDayDrop })
               return h('button', {
@@ -2890,6 +2968,7 @@ window.__ModuleLoader__.load({
                 'aria-label': key,
                 style: {
                   ...S.calendarCell,
+                  ...(holiday ? S.calendarCellHoliday : null),
                   ...(isToday ? S.calendarCellToday : null),
                   ...(isSelected ? S.calendarCellSelected : null),
                   ...(drop.isOver ? S.calendarCellDropTarget : null),
@@ -2901,7 +2980,12 @@ window.__ModuleLoader__.load({
                 onDrop: drop.onDrop,
               },
               String(Number(key.slice(8, 10))),
-              dotColor ? h('span', { style: { ...S.calendarDot, background: dotColor }, 'aria-hidden': 'true' }) : null)
+              // 节假日当天本来就有标记，圆点让位给实心小心心；平常日子照旧是圆点。
+              dotColor
+                ? (holiday
+                    ? h(Icon, { name: 'heart', size: 7, style: { ...S.holidayHeart, color: dotColor } })
+                    : h('span', { style: { ...S.calendarDot, background: dotColor }, 'aria-hidden': 'true' }))
+                : null)
             }))),
 
         // 两排筛选按钮：上面管「完成状态」，下面管「时间窗口」。
