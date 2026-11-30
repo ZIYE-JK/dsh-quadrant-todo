@@ -33,7 +33,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 
 | 周视图 | 统计 |
 |---|---|
-| ![周视图](assets/week.webp) | ![统计](assets/stats.webp) |
+| ![周视图（表头含法定节假日）](assets/week.webp) | ![统计](assets/stats.webp) |
 
 重复设置（含法定工作日、艾宾浩斯记忆曲线，以及「每月最后一天」）：
 
