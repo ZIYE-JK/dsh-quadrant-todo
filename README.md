@@ -5,7 +5,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 > 仓库、npm 包与插件标识统一为 `dsh-quadrant-todo`；DSH 侧栏显示的名字是「待办」。
 > 仓库 https://github.com/ZIYE-JK/dsh-quadrant-todo ｜ npm https://www.npmjs.com/package/dsh-quadrant-todo
 
-当前版本 **1.8.3**（四象限矩阵、周/月视图、统计、左栏状态与时间窗口筛选、子计划完成度与拖动排序、重复待办三档修改范围、可折叠左栏、月/周视图拖拽改期、三个日历视图里的法定节假日标记、按开始时刻的系统与飞书通知 + 每日检查点、法定工作日与艾宾浩斯重复）。
+当前版本 **1.8.4**（四象限矩阵、周/月视图、统计、左栏状态与时间窗口筛选、子计划完成度与拖动排序、重复待办三档修改范围、可折叠左栏、月/周视图拖拽改期、三个日历视图里的法定节假日标记、按开始时刻的系统与飞书通知 + 每日检查点、法定工作日与艾宾浩斯重复）。
 
 ## 界面
 
@@ -58,7 +58,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 | 项目 | 结果 |
 |---|---|
 | 宿主版本 | `@deepseek-ai/dsh-desktop 0.2.2-rc.5`（上一次记录是 `0.2.2-rc.3`） |
-| `node --test` | ✅ 282 pass / 0 fail |
+| `node --test` | ✅ 288 pass / 0 fail |
 | 宿主半路由 | ✅ `POST /todo/api` 返回插件自己的守卫 `{"ok":false,"error":{"code":"forbidden","message":"forbidden"}}`（403）；同端口下不存在的路径返回 404，说明 403 来自插件而不是宿主的统一拦截 |
 | agent 工具 | ✅ 实调一次 `personal_todo list` 正常返回（5 条未完成） |
 | 契约表 | ✅ 逐条 grep 确认调用方式未变（含 `client.js` 的 `ctx.slots.inject('sidebar.panellist' / 'main')` + `ctx.slots.register`） |
@@ -262,7 +262,7 @@ plugin_manager install_bundle  target: <本仓库目录>
 ## 开发
 
 ```bash
-node --test          # 282 个测试
+node --test          # 288 个测试
 node --check client.js
 ```
 

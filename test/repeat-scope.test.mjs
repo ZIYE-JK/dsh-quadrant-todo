@@ -133,7 +133,10 @@ test('本次及未来：拆系列，旧段截到前一天，新段从分界日�
   assert.equal(created.dueDate, '2026-12-13')
   assert.equal(created.title, '月度经营分析（新版）')
 
-  const all = (await store.list({})).items
+  // 用 snapshot()（原始记录）而不是 list()：list() 是按「今天所在周期」整理的视图，
+  // 旧段截到 12-12 之后在 12 月里就没有未完成实例了，过了 12-13 就会从列表消失，
+  // 断言会随运行日期飘。这里要看的是记录本身。
+  const all = store.snapshot().todos
   const old = all.find((i) => i.id === todo.id)
   assert.equal(old.repeat.until, '2026-12-12', '旧段截到分界前一天')
   assert.ok(old.completions['2026-11-13'], '11 月的完成记录留在旧段')

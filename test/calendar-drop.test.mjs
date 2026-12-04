@@ -175,7 +175,9 @@ test('拖到某天 + 本次及未来：新系列从拖到的日期开始，旧�
   assert.notEqual(created.id, t.id)
   assert.equal(created.dueDate, '2026-12-20', '新系列起点 = 拖到的日期（不是分界日）')
   assert.equal(created.repeat.monthDay, 20, '锚点跟随新起点')
-  const all = (await store.list({})).items
+  // snapshot() 拿原始记录：list() 是按「今天所在周期」整形的视图，
+  // 旧段截断后过了分界日就会从列表消失，断言会随运行日期飘。
+  const all = store.snapshot().todos
   const old = all.find((i) => i.id === t.id)
   assert.equal(old.repeat.until, '2026-12-12', '旧段截到分界前一天')
   assert.deepEqual((await store.occurrences({ from: '2026-11-01', to: '2026-11-30' })).items.map((i) => i.date), ['2026-11-13'])

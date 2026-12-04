@@ -4,6 +4,9 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const { useState, useEffect, useCallback, useRef, useMemo } = React
+    // 量尺寸要在绘制前完成，否则大屏上会先闪一帧浮层再贴回去。
+    // 宿主若没给 useLayoutEffect（或测试夹具简化了 React），退回 useEffect。
+    const useMeasureEffect = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : useEffect
 
     const NS = 'dsh-quadrant-todo'
     const dict = {
@@ -3352,29 +3355,56 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 视口宽度（跟随窗口缩放）。
+     * 详情面板「并排」还是「浮层」，按**实际可用宽度**判断，不猜窗口。
      *
      * 为什么需要它：左栏 120 + 左面板 369 + 详情面板 497 是**固定宽度**，合计 986。
-     * 笔记本上窗口只有 1200 出头，矩阵就只剩 ~200px，四个象限每格 100px，
-     * 「紧急不重要」这种标题只能逐字竖排。大屏 1600+ 时剩 600+，所以一直没暴露。
+     * 窗口不够宽时矩阵只剩 ~200px，四个象限每格 100px，「紧急不重要」只能逐字竖排。
      *
-     * 阈值 1500：低于它就把详情面板改成浮层、左面板收窄，让矩阵拿回宽度。
+     * 判据为什么不写死 1500：旧的 `window.innerWidth < 1500` 在真机上会判错 ——
+     * 用户 2026-12-04 报「悬浮窗没生效」：窗口客户区 1548 物理像素 / 150% 缩放，
+     * innerWidth 报出来的值 ≥ 1500，被判成「够宽」，于是并排、矩阵被挤成一条。
+     * 而且 innerWidth 是整窗宽度，插件被塞进面板里时并不等于真实可用宽度。
+     * 现在量 mainBody（导航条 + 左面板 + 矩阵 + 详情面板所在那一行）自身的宽度，
+     * 换算成「并排后矩阵还剩多少」：够摆两列就并排，不够就浮层覆盖。
+     * 窗口缩放、DPI 缩放、侧栏折叠都会触发重算，不需要调参。
      */
-    const NARROW_VIEWPORT = 1500
+    const RAIL_WIDTH = 120
+    const LEFT_PANEL_WIDTH = 369
+    const LEFT_PANEL_WIDTH_NARROW = 320
+    const DETAIL_PANEL_WIDTH = 497
+    const DETAIL_PANEL_WIDTH_NARROW = 420
+    // 矩阵两列都还想能看：每列 340 + 列间距 16
+    const MATRIX_MIN_WIDTH = 696
+    const FLOATING_DETAIL_MIN_BODY = RAIL_WIDTH + LEFT_PANEL_WIDTH + DETAIL_PANEL_WIDTH + MATRIX_MIN_WIDTH
 
-    function useViewportWidth() {
-      const [width, setWidth] = useState(() => {
-        if (typeof window === 'undefined') return 1600
-        return Number(window.innerWidth) || 1600
-      })
-      useEffect(() => {
-        const onResize = () => {
-          const next = Number(window.innerWidth) || 0
-          if (next > 0) setWidth(next)
+    /** 给定那一行的宽度，判断详情面板要不要浮层。宽度未知（0/NaN）时一律浮层：宁可盖住，也别挤坏矩阵。 */
+    function needsFloatingDetail(bodyWidth) {
+      if (!Number.isFinite(bodyWidth) || bodyWidth <= 0) return true
+      return bodyWidth < FLOATING_DETAIL_MIN_BODY
+    }
+
+    /**
+     * 量容器自身宽度：窗口 resize、侧栏折叠、系统缩放都会触发，不读 window.innerWidth。
+     * 没有 ResizeObserver 时退回监听 window.resize（老环境保底，精度差一点但不会失效）。
+     */
+    function useContainerWidth(ref) {
+      const [width, setWidth] = useState(0)
+      useMeasureEffect(() => {
+        const el = ref ? ref.current : null
+        if (!el || typeof el.getBoundingClientRect !== 'function') return undefined
+        const read = () => {
+          const next = el.getBoundingClientRect().width
+          if (next > 0) setWidth((prev) => (Math.abs(prev - next) > 0.5 ? next : prev))
         }
-        window.addEventListener('resize', onResize)
-        return () => window.removeEventListener('resize', onResize)
-      }, [])
+        read()
+        if (typeof ResizeObserver === 'undefined') {
+          window.addEventListener('resize', read)
+          return () => window.removeEventListener('resize', read)
+        }
+        const observer = new ResizeObserver(read)
+        observer.observe(el)
+        return () => observer.disconnect()
+      }, [ref])
       return width
     }
 
@@ -4194,9 +4224,11 @@ window.__ModuleLoader__.load({
 
     function TodoPage(props) {
       const t = props.t ?? ((key) => dict.zh[key] ?? key)
-      // 视口宽度：决定详情面板是并排还是浮层（见 useViewportWidth 的注释）。
-      const viewportWidth = useViewportWidth()
-      const narrowViewport = viewportWidth < NARROW_VIEWPORT
+      // 布局行的真实宽度：决定详情面板是并排还是浮层（见 needsFloatingDetail 的注释）。
+      // 量的是 mainBody 自己，不是 window.innerWidth —— 后者在 150% 缩放下会报物理像素。
+      const bodyRef = useRef(null)
+      const bodyWidth = useContainerWidth(bodyRef)
+      const narrowViewport = needsFloatingDetail(bodyWidth)
       const [state, setState] = useState({ loading: true, error: null, items: [], summary: {}, notices: [], staleDays: 7, inboxCount: 0, categories: [] })
       const [activeRail, setActiveRail] = useState('plan')
       const [activeFilter, setActiveFilter] = useState('all')
@@ -4781,7 +4813,8 @@ window.__ModuleLoader__.load({
           settings,
           onSettingsChange: handleSaveSettings,
         }),
-        h('div', { style: S.mainBody },
+        // ref 给 useContainerWidth：浮层/并排按这一行的真实宽度算，不读 window.innerWidth。
+        h('div', { style: S.mainBody, ref: bodyRef },
           h(LeftRail, {
             t,
             active: activeRail,
@@ -4821,8 +4854,8 @@ window.__ModuleLoader__.load({
             onStatusChange: setStatusFilter,
             rangeMode,
             onRangeChange: handleRangeChange,
-            // 窄窗口把左面板收窄（日历 7 列本来就够用），把宽度让给矩阵。
-            width: narrowViewport ? 320 : undefined,
+            // 不够宽时把左面板收窄（日历 7 列本来就够用），把宽度让给矩阵。
+            width: narrowViewport ? LEFT_PANEL_WIDTH_NARROW : undefined,
             // 拖动待办时，小日历每一格都能当「改到这一天」的落点。
             dragging: dragItem !== null,
             onDayDrop: handleDropOnDay,
@@ -4845,9 +4878,11 @@ window.__ModuleLoader__.load({
                 onReorderSubtasks: handleReorderSubtasks,
                 onSave: handleSaveDetail,
                 onRemove: handleRemoveSelected,
-                // 窄窗口：浮层覆盖，别把矩阵压成竖排文字。
+                // 不够宽：浮层覆盖，别把矩阵压成竖排文字。
                 floating: narrowViewport,
-                width: narrowViewport ? 420 : Math.min(497, Math.round(viewportWidth * 0.38)),
+                width: narrowViewport
+                  ? DETAIL_PANEL_WIDTH_NARROW
+                  : Math.min(DETAIL_PANEL_WIDTH, Math.round(bodyWidth * 0.38)),
                 // 关闭 = 只清空选中项；面板是靠 selectedItem 是否为 null 决定挂不挂载的。
                 onClose: () => setSelected(null),
               })

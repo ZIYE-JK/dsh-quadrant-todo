@@ -58,7 +58,8 @@ test('windowRows 依赖的四个值都声明在它之前', () => {
 
 test('详情面板挂载点引用的 selectedItem / windowRows 都在渲染之前声明', () => {
   const range = todoPageRange()
-  const renderAt = LINES.findIndex((l, i) => i >= range.start && i < range.end && /h\('div', \{ style: S\.mainBody \}/.test(l))
+  // mainBody 现在多挂了 ref（量容器宽度用），所以只匹配到 style 为止。
+  const renderAt = LINES.findIndex((l, i) => i >= range.start && i < range.end && /h\('div', \{ style: S\.mainBody/.test(l))
   assert.ok(renderAt > 0, '没找到 mainBody 渲染')
   for (const name of ['selectedItem', 'windowRows', 'handleSaveDetail']) {
     const at = declOf(name, range)
